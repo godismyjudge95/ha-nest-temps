@@ -54,8 +54,6 @@ class NestTempsConfigFlow(ConfigFlow, domain=DOMAIN):
                 except ValueError:
                     errors["base"] = "invalid_auth"
                 else:
-                    if not data["sensors"]:
-                        return self.async_abort(reason="no_sensors")
                     unique_id = data[CONF_USERNAME] or data[CONF_ANDROID_ID]
                     await self.async_set_unique_id(unique_id)
                     if self.source == SOURCE_REAUTH:

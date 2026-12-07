@@ -57,6 +57,11 @@ class GlocalTokenSession:
         """Google Home Foyer graph via gRPC (Home-app access token)."""
         return await self._client.async_get_home_graph()
 
+    @property
+    def raw_homegraph(self):
+        """Unsplit GetHomeGraphResponse from the last gRPC fetch, if any."""
+        return self._client.homegraph
+
 
 async def async_exchange_oauth_token(
     session: ClientSession, oauth_token: str

@@ -106,6 +106,26 @@ def _object_sensor(device_id: str, room: str, temp_c: float = 21.7) -> dict:
     }
 
 
+def test_parse_home_graph_object_matches_sensor_type_without_model():
+    payload = {
+        "homes": [
+            {
+                "devices": [
+                    {
+                        "id": {"device_id": BEDROOM},
+                        "display_name": "Bedroom",
+                        "type": "action.devices.types.SENSOR",
+                        "traits": ["action.devices.traits.TemperatureSetting"],
+                    }
+                ]
+            }
+        ]
+    }
+    sensors = foyer.parse_home_graph(payload)
+    assert [s.device_id for s in sensors] == [BEDROOM]
+    assert sensors[0].name == "Bedroom"
+
+
 def test_parse_home_graph_object_finds_nest_temperature_sensors():
     payload = {
         "homes": [

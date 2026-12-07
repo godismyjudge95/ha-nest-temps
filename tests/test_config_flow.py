@@ -81,7 +81,7 @@ async def test_user_creates_entry(hass: HomeAssistant) -> None:
     }
 
 
-async def test_user_aborts_when_no_sensors(hass: HomeAssistant) -> None:
+async def test_user_creates_entry_without_sensors(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     with (
         patch(
@@ -96,8 +96,8 @@ async def test_user_aborts_when_no_sensors(hass: HomeAssistant) -> None:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_OAUTH_TOKEN: OAUTH}
         )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "no_sensors"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_MASTER_TOKEN] == MASTER
 
 
 async def test_user_foyer_auth(hass: HomeAssistant) -> None:

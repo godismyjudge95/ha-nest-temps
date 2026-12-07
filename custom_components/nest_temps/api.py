@@ -15,6 +15,8 @@ from .foyer import (
     RoomSensor,
     SensorReading,
     foyer_device_summaries,
+    foyer_type_counts,
+    merge_home_graphs,
     parse_home_graph,
     parse_traits,
     traits_request,
@@ -55,10 +57,18 @@ class FoyerClient:
         sensors = parse_home_graph(payload)
         readings = parse_traits(payload)
         if not sensors:
+            summaries = foyer_device_summaries(payload)
+            climate = [
+                item
+                for item in summaries
+                if "SENSOR" in item or "THERMOSTAT" in item or "Temperature" in item
+            ]
+            _LOGGER.warning("Foyer types: %s", foyer_type_counts(payload))
             _LOGGER.warning(
-                "Foyer home graph had no Nest Temperature Sensors (%s devices: %s)",
-                len(foyer_device_summaries(payload)),
-                ", ".join(foyer_device_summaries(payload)[:20]) or "none",
+                "Foyer sensor/thermostat devices (%s of %s): %s",
+                len(climate),
+                len(summaries),
+                ", ".join(climate) or "none",
             )
             return {}
         missing = [
@@ -85,9 +95,19 @@ class FoyerClient:
                 raise FoyerAuthError(f"Foyer gRPC {err.code().name}") from err
             _LOGGER.debug("Foyer gRPC GetHomeGraph failed: %s", err)
             return await self._rpc(RPC_GET_HOME_GRAPH, [])
+        parts: list[dict] = []
         if hasattr(graph, "DESCRIPTOR"):
-            return MessageToDict(graph, preserving_proto_field_name=True)
-        if isinstance(graph, (dict, list)):
+            parts.append(MessageToDict(graph, preserving_proto_field_name=True))
+        elif isinstance(graph, dict):
+            parts.append(graph)
+        raw = getattr(self._tokens, "raw_homegraph", None)
+        if raw is not None and raw is not graph and hasattr(raw, "DESCRIPTOR"):
+            parts.append(MessageToDict(raw, preserving_proto_field_name=True))
+        if len(parts) == 1:
+            return parts[0]
+        if len(parts) > 1:
+            return merge_home_graphs(*parts)
+        if isinstance(graph, list):
             return graph
         return await self._rpc(RPC_GET_HOME_GRAPH, [])
 

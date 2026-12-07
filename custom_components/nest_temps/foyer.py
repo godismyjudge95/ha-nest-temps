@@ -167,13 +167,25 @@ def parse_home_graph(payload: object) -> list[RoomSensor]:
 
 
 def _homes_from_object(payload: dict) -> list[dict]:
-    homes = payload.get("homes")
-    if isinstance(homes, list):
-        return [home for home in homes if isinstance(home, dict)]
+    homes: list[dict] = []
+    raw_homes = payload.get("homes")
+    if isinstance(raw_homes, list):
+        homes.extend(home for home in raw_homes if isinstance(home, dict))
     home = payload.get("home")
     if isinstance(home, dict):
-        return [home]
-    return []
+        homes.append(home)
+    unassigned = payload.get("unassigned_devices")
+    if isinstance(unassigned, list) and unassigned:
+        homes.append({"devices": unassigned})
+    return homes
+
+
+def merge_home_graphs(*payloads: dict) -> dict:
+    """Combine HomeGraph and GetHomeGraphResponse dicts into one homes list."""
+    homes: list[dict] = []
+    for payload in payloads:
+        homes.extend(_homes_from_object(payload))
+    return {"homes": homes}
 
 
 def _object_device_id(node: object) -> str | None:
@@ -206,16 +218,64 @@ def _object_hardware_id(device: dict) -> str | None:
     return None
 
 
+def _object_name_parts(device: dict) -> list[str]:
+    parts: list[str] = []
+    for key in ("display_name", "device_name"):
+        value = device.get(key)
+        if isinstance(value, str) and value:
+            parts.append(value)
+    names = device.get("names") or device.get("message18")
+    if isinstance(names, dict):
+        for key in ("name", "device_name", "string1"):
+            value = names.get(key)
+            if isinstance(value, str) and value:
+                parts.append(value)
+        for key in ("default_names", "nicknames", "string3", "string4"):
+            for item in names.get(key) or []:
+                if isinstance(item, str) and item:
+                    parts.append(item)
+    for item in device.get("default_names") or device.get("string16") or []:
+        if isinstance(item, str) and item:
+            parts.append(item)
+    return parts
+
+
+def _trait_strings(device: dict) -> list[str]:
+    traits: list[str] = []
+    for trait in device.get("traits") or []:
+        if isinstance(trait, str) and trait:
+            traits.append(trait)
+        elif isinstance(trait, dict):
+            name = trait.get("name")
+            if isinstance(name, str) and name:
+                traits.append(name)
+    return traits
+
+
 def _is_kr1_object(device: dict) -> bool:
-    hardware = device.get("hardware") if isinstance(device.get("hardware"), dict) else {}
-    model = str(hardware.get("model") or "")
-    if "Nest Temperature Sensor" in model:
-        return True
-    blob = str(device)
     device_type = str(device.get("type") or device.get("device_type") or "")
-    return "Nest Temperature Sensor" in blob and (
-        "action.devices.types.SENSOR" in blob or "SENSOR" in device_type
-    )
+    if "SMOKE" in device_type or "DETECTOR" in device_type:
+        return False
+    if "THERMOSTAT" in device_type:
+        return False
+    hardware = device.get("hardware") if isinstance(device.get("hardware"), dict) else {}
+    manufacturer = str(hardware.get("manufacturer") or "")
+    model = str(hardware.get("model") or "")
+    names = " ".join(_object_name_parts(device))
+    traits = " ".join(_trait_strings(device))
+    blob = f"{model} {names} {traits} {manufacturer}".lower()
+    if any(
+        hint in blob
+        for hint in (
+            "nest temperature sensor",
+            "remote comfort sensor",
+            "temp sensor",
+            "temperature sensor",
+            "temperaturesetting",
+        )
+    ):
+        return True
+    return "SENSOR" in device_type
 
 
 def _room_map(home: dict) -> dict[str, str]:
@@ -266,7 +326,7 @@ def _parse_home_graph_object(payload: dict) -> list[RoomSensor]:
 
 
 def foyer_device_summaries(payload: object) -> list[str]:
-    """Short type/model labels for logs. No tokens."""
+    """Short type/model/name labels for logs. No tokens."""
     if not isinstance(payload, dict):
         return []
     summaries: list[str] = []
@@ -275,10 +335,20 @@ def foyer_device_summaries(payload: object) -> list[str]:
             if not isinstance(device, dict):
                 continue
             hardware = device.get("hardware") if isinstance(device.get("hardware"), dict) else {}
-            device_type = device.get("type") or device.get("device_type") or "?"
-            model = hardware.get("model") or "?"
-            summaries.append(f"{device_type}/{model}")
+            device_type = str(device.get("type") or device.get("device_type") or "?")
+            model = str(hardware.get("model") or "?")
+            name = " ".join(_object_name_parts(device)[:2]) or "?"
+            summaries.append(f"{device_type}/{model}/{name}")
     return summaries
+
+
+def foyer_type_counts(payload: object) -> dict[str, int]:
+    """Count device types for logs."""
+    counts: dict[str, int] = {}
+    for summary in foyer_device_summaries(payload):
+        device_type = summary.split("/", 1)[0]
+        counts[device_type] = counts.get(device_type, 0) + 1
+    return counts
 
 
 def _find_device_list(payload: object) -> list:
