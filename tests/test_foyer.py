@@ -216,3 +216,27 @@ def test_parse_home_graph_object_gethomegraphresponse_shape():
     assert sensors[0].room == "Bedroom"
     reading = foyer.parse_traits(payload)[BEDROOM]
     assert reading.temperature_c == (72 - 32) * 5 / 9
+
+
+def test_home_graph_request_unhides_kryptonite():
+    body = foyer.home_graph_request()
+    assert body[9] == [1, 2, 3, 4, 5]
+    assert 2 in body[9]
+
+
+def test_parse_home_graph_object_google_uuid():
+    payload = {
+        "homes": [
+            {
+                "devices": [
+                    {
+                        "id": {"googleUuid": BEDROOM},
+                        "display_name": "Bedroom",
+                        "type": "action.devices.types.SENSOR",
+                    }
+                ]
+            }
+        ]
+    }
+    sensors = foyer.parse_home_graph(payload)
+    assert [s.device_id for s in sensors] == [BEDROOM]

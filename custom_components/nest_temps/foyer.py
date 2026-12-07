@@ -193,9 +193,10 @@ def _object_device_id(node: object) -> str | None:
         return None
     ident = node.get("id") or node.get("device_info")
     if isinstance(ident, dict):
-        device_id = ident.get("device_id")
-        if isinstance(device_id, str) and device_id:
-            return device_id
+        for key in ("device_id", "googleUuid", "google_uuid"):
+            device_id = ident.get(key)
+            if isinstance(device_id, str) and device_id:
+                return device_id
         agent = ident.get("agent_info")
         if isinstance(agent, dict):
             unique_id = agent.get("unique_id")
@@ -572,3 +573,14 @@ def _battery_from_label(label: str) -> int | None:
 def traits_request(device_ids: list[str]) -> list:
     """json+protobuf body for GetTraits of the given devices."""
     return [[[device_id] for device_id in device_ids]]
+
+
+def home_graph_request() -> list:
+    """json+protobuf GetHomeGraph body that unhides Nest KR1 sensors.
+
+    Field 10 is deviceTypesToUnhideArray. An empty request hides Kryptonite.
+    Types: 1 TOPAZ, 2 KRYPTONITE (KR1), 3 ANTIGUA, 4 NEST_TAG, 5 NEST_HEATLINK.
+    """
+    body: list = [None] * 10
+    body[9] = [1, 2, 3, 4, 5]
+    return body

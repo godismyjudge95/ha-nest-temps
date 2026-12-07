@@ -16,6 +16,7 @@ from .foyer import (
     SensorReading,
     foyer_device_summaries,
     foyer_type_counts,
+    home_graph_request,
     merge_home_graphs,
     parse_home_graph,
     parse_traits,
@@ -88,13 +89,38 @@ class FoyerClient:
         }
 
     async def _async_home_graph_payload(self) -> dict | list:
+        http_graph: dict | list | None = None
+        try:
+            http_graph = await self._rpc(RPC_GET_HOME_GRAPH, home_graph_request())
+        except FoyerAuthError:
+            raise
+        except FoyerError as err:
+            _LOGGER.debug("HTTP GetHomeGraph failed: %s", err)
+        http_sensors = parse_home_graph(http_graph) if http_graph is not None else []
+        _LOGGER.info(
+            "HTTP GetHomeGraph unhide listed %s Nest Temperature Sensors",
+            len(http_sensors),
+        )
+        if http_sensors:
+            return http_graph
+
+        grpc_graph = await self._async_grpc_home_graph()
+        if grpc_graph is not None and parse_home_graph(grpc_graph):
+            return grpc_graph
+        if http_graph is not None:
+            return http_graph
+        if grpc_graph is not None:
+            return grpc_graph
+        return await self._rpc(RPC_GET_HOME_GRAPH, home_graph_request())
+
+    async def _async_grpc_home_graph(self) -> dict | list | None:
         try:
             graph = await self._tokens.async_get_home_graph()
         except grpc.RpcError as err:
             if err.code() == grpc.StatusCode.UNAUTHENTICATED:
                 raise FoyerAuthError(f"Foyer gRPC {err.code().name}") from err
             _LOGGER.debug("Foyer gRPC GetHomeGraph failed: %s", err)
-            return await self._rpc(RPC_GET_HOME_GRAPH, [])
+            return None
         parts: list[dict] = []
         if hasattr(graph, "DESCRIPTOR"):
             parts.append(MessageToDict(graph, preserving_proto_field_name=True))
@@ -109,7 +135,7 @@ class FoyerClient:
             return merge_home_graphs(*parts)
         if isinstance(graph, list):
             return graph
-        return await self._rpc(RPC_GET_HOME_GRAPH, [])
+        return None
 
     async def _rpc(self, path: str, body: Any) -> Any:
         await self._tokens.async_ensure_token_valid()
