@@ -21,7 +21,9 @@ Poll interval: 5 minutes.
 4. Settings → Devices & services → Application credentials → add **Nest Room Temperatures** with that Client ID and Secret.
 5. Add **Nest Room Temperatures**. Home Assistant opens Google in the browser. Sign in. Google login cannot run in an iframe.
 
-Sign-in requests `openid`, `email`, and `nest-account`. Do not request `homegraph` on a Cloud Console client: Google returns `invalid_scope`. If Google still blocks `nest-account`, sign-in cannot finish until that scope is allowed for the client.
+Sign-in requests `openid`, `email`, and `nest-account`. Do not request `homegraph` on a Cloud Console client: Google returns `invalid_scope`.
+
+Google can grant `nest-account` on that client and still reject Foyer. Foyer accepts a Bearer token only when the token's audience is the **Google Home app** identity, not a Cloud Console web client. A Nest SDM Application Credentials client therefore cannot finish setup. A later release must use a Google Home app sign-in (the same class of unofficial flow as ha-google-home / glocaltokens), not Cloud Console OAuth.
 
 ## Development
 
