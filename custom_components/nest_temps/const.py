@@ -4,25 +4,17 @@ from datetime import timedelta
 
 DOMAIN = "nest_temps"
 
-OAUTH2_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth"
-OAUTH2_TOKEN = "https://oauth2.googleapis.com/token"
+CONF_OAUTH_TOKEN = "oauth_token"
+CONF_MASTER_TOKEN = "master_token"
+CONF_ANDROID_ID = "android_id"
 
-# nest-account is the Google Home / Nest account scope. homegraph cannot be
-# requested on a Cloud Console OAuth client (Google returns invalid_scope).
-SCOPES = [
-    "openid",
-    "email",
-    "https://www.googleapis.com/auth/nest-account",
-]
+OAUTH_TOKEN_PREFIX = "oauth2_4/"
+MASTER_TOKEN_PREFIX = "aas_et/"
+BROWSE_SETUP_URL = "https://accounts.google.com/EmbeddedSetup"
 
 FOYER_HOST = "https://googlehomefoyer-pa.googleapis.com"
+FOYER_HOST_FALLBACK = "https://googlehomefoyer-pa.clients6.google.com"
 RPC_GET_HOME_GRAPH = "/$rpc/google.internal.home.foyer.v1.StructuresService/GetHomeGraph"
 RPC_GET_TRAITS = "/$rpc/google.internal.home.foyer.v1.HomeControlService/GetTraits"
 
-NEST_TEMP_MODEL = "Nest Temperature Sensor"
-NEST_AGENT = "nest-home-assistant-prod"
-DEVICE_TYPE_SENSOR = "action.devices.types.SENSOR"
-
 UPDATE_INTERVAL = timedelta(minutes=5)
-
-USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"

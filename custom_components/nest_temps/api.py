@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Protocol
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
-from homeassistant.helpers import config_entry_oauth2_flow
 
-from .const import FOYER_HOST, RPC_GET_HOME_GRAPH, RPC_GET_TRAITS
+from .const import FOYER_HOST, FOYER_HOST_FALLBACK, RPC_GET_HOME_GRAPH, RPC_GET_TRAITS
 from .foyer import RoomSensor, SensorReading, parse_home_graph, parse_traits, traits_request
+
+
+class AccessTokenSession(Protocol):
+    """OAuth2Session and GlocalTokenSession both expose these."""
+
+    token: Mapping[str, Any]
+
+    async def async_ensure_token_valid(self) -> None: ...
 
 
 class FoyerError(Exception):
@@ -20,15 +28,12 @@ class FoyerAuthError(FoyerError):
 
 
 class FoyerClient:
-    """Call GetHomeGraph and GetTraits with a Google OAuth session."""
+    """Call GetHomeGraph and GetTraits with a Google Home app access token."""
 
-    def __init__(
-        self,
-        websession: ClientSession,
-        oauth_session: config_entry_oauth2_flow.OAuth2Session,
-    ) -> None:
+    def __init__(self, websession: ClientSession, tokens: AccessTokenSession) -> None:
         self._websession = websession
-        self._oauth = oauth_session
+        self._tokens = tokens
+        self._host = FOYER_HOST
 
     async def async_get_sensors(self) -> dict[str, tuple[RoomSensor, SensorReading]]:
         """Return Nest Temperature Sensors with current readings."""
@@ -46,15 +51,28 @@ class FoyerClient:
         }
 
     async def _rpc(self, path: str, body: Any) -> Any:
-        await self._oauth.async_ensure_token_valid()
-        token = self._oauth.token["access_token"]
+        await self._tokens.async_ensure_token_valid()
+        token = self._tokens.token["access_token"]
+        last_auth: FoyerAuthError | None = None
+        hosts = list(dict.fromkeys((self._host, FOYER_HOST, FOYER_HOST_FALLBACK)))
+        for host in hosts:
+            try:
+                data = await self._post(host, path, body, token)
+            except FoyerAuthError as err:
+                last_auth = err
+                continue
+            self._host = host
+            return data
+        raise last_auth or FoyerAuthError(f"Foyer {path} rejected the token")
+
+    async def _post(self, host: str, path: str, body: Any, token: str) -> Any:
         headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json+protobuf; charset=UTF-8",
         }
         try:
             async with self._websession.post(
-                f"{FOYER_HOST}{path}",
+                f"{host}{path}",
                 json=body,
                 headers=headers,
                 timeout=ClientTimeout(total=60),

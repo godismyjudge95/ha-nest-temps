@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
+from homeassistant.const import CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import FoyerClient
-from .const import DOMAIN
+from .auth import GlocalTokenSession
+from .const import CONF_ANDROID_ID, CONF_MASTER_TOKEN, DOMAIN
 from .coordinator import NestTempsCoordinator
 
 PLATFORMS = [Platform.SENSOR]
@@ -17,11 +17,13 @@ PLATFORMS = [Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Create the Foyer client and sensors."""
-    implementation = await config_entry_oauth2_flow.async_get_config_entry_implementation(
-        hass, entry
+    tokens = GlocalTokenSession(
+        async_get_clientsession(hass),
+        master_token=entry.data[CONF_MASTER_TOKEN],
+        android_id=entry.data.get(CONF_ANDROID_ID),
+        username=entry.data.get(CONF_USERNAME),
     )
-    session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
-    client = FoyerClient(async_get_clientsession(hass), session)
+    client = FoyerClient(async_get_clientsession(hass), tokens)
     coordinator = NestTempsCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
