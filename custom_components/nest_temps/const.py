@@ -7,13 +7,12 @@ DOMAIN = "nest_temps"
 OAUTH2_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth"
 OAUTH2_TOKEN = "https://oauth2.googleapis.com/token"
 
-# Google Home Foyer scopes. A Cloud Console OAuth client may reject these.
-# The config flow still uses them; Google then either consents or returns invalid_scope.
+# nest-account is the Google Home / Nest account scope. homegraph cannot be
+# requested on a Cloud Console OAuth client (Google returns invalid_scope).
 SCOPES = [
     "openid",
     "email",
     "https://www.googleapis.com/auth/nest-account",
-    "https://www.googleapis.com/auth/homegraph",
 ]
 
 FOYER_HOST = "https://googlehomefoyer-pa.googleapis.com"

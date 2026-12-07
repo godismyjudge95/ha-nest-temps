@@ -16,7 +16,7 @@
     "abort": {
       "already_configured": "This Google account is already configured.",
       "missing_credentials": "Add Application Credentials for Nest Room Temperatures first (Settings → Devices & services → Application credentials). You can reuse the Nest OAuth Client ID and Secret. Redirect URI: https://my.home-assistant.io/redirect/oauth",
-      "foyer_auth": "Google signed in, but Foyer rejected the token. The OAuth client needs the homegraph and nest-account scopes.",
+      "foyer_auth": "Google signed in, but Foyer rejected the token. This OAuth client cannot call Foyer with the granted scopes.",
       "cannot_connect": "Could not reach Google Home Foyer.",
       "no_sensors": "This Google Home has no Nest Temperature Sensors.",
       "oauth_error": "Google OAuth failed.",

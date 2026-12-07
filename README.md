@@ -21,7 +21,7 @@ Poll interval: 5 minutes.
 4. Settings → Devices & services → Application credentials → add **Nest Room Temperatures** with that Client ID and Secret.
 5. Add **Nest Room Temperatures**. Home Assistant opens Google in the browser. Sign in. Google login cannot run in an iframe.
 
-Foyer needs the `homegraph` and `nest-account` scopes. A Cloud Console client may show `invalid_scope`. If that happens, the sign-in cannot finish until Google grants those scopes to the client.
+Sign-in requests `openid`, `email`, and `nest-account`. Do not request `homegraph` on a Cloud Console client: Google returns `invalid_scope`. If Google still blocks `nest-account`, sign-in cannot finish until that scope is allowed for the client.
 
 ## Development
 
