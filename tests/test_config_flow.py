@@ -81,6 +81,25 @@ async def test_user_creates_entry(hass: HomeAssistant) -> None:
     }
 
 
+async def test_user_aborts_when_no_sensors(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with (
+        patch(
+            "custom_components.nest_temps.config_flow.async_exchange_oauth_token",
+            new=AsyncMock(return_value=_tokens()),
+        ),
+        patch(
+            "custom_components.nest_temps.config_flow.FoyerClient.async_get_sensors",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_OAUTH_TOKEN: OAUTH}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_sensors"
+
+
 async def test_user_foyer_auth(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     with (

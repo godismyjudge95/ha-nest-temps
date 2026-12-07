@@ -16,7 +16,7 @@
     },
     "abort": {
       "already_configured": "This Google account is already configured.",
-      "no_sensors": "This Google Home has no Nest Temperature Sensors.",
+      "no_sensors": "Google signed in, but the home graph had no Nest Temperature Sensors. Nothing was stored. The cookie is one-time; get a new oauth_token after an update and try again.",
       "single_instance_allowed": "Already configured.",
       "unique_id_mismatch": "The Google account does not match this entry.",
       "reauth_successful": "Signed in again."

@@ -53,6 +53,10 @@ class GlocalTokenSession:
     async def async_ensure_token_valid(self) -> None:
         await self._client.async_get_access_token()
 
+    async def async_get_home_graph(self):
+        """Google Home Foyer graph via gRPC (Home-app access token)."""
+        return await self._client.async_get_home_graph()
+
 
 async def async_exchange_oauth_token(
     session: ClientSession, oauth_token: str

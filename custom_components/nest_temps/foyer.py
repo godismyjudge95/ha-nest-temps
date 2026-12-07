@@ -143,7 +143,9 @@ def _device_name(device: list) -> str:
 
 
 def parse_home_graph(payload: object) -> list[RoomSensor]:
-    """Return Nest Temperature Sensors from a GetHomeGraph json+protobuf body."""
+    """Return Nest Temperature Sensors from a GetHomeGraph body."""
+    if isinstance(payload, dict):
+        return _parse_home_graph_object(payload)
     devices = _find_device_list(payload)
     sensors: list[RoomSensor] = []
     for device in devices:
@@ -162,6 +164,121 @@ def parse_home_graph(payload: object) -> list[RoomSensor]:
             )
         )
     return sensors
+
+
+def _homes_from_object(payload: dict) -> list[dict]:
+    homes = payload.get("homes")
+    if isinstance(homes, list):
+        return [home for home in homes if isinstance(home, dict)]
+    home = payload.get("home")
+    if isinstance(home, dict):
+        return [home]
+    return []
+
+
+def _object_device_id(node: object) -> str | None:
+    if not isinstance(node, dict):
+        return None
+    ident = node.get("id") or node.get("device_info")
+    if isinstance(ident, dict):
+        device_id = ident.get("device_id")
+        if isinstance(device_id, str) and device_id:
+            return device_id
+        agent = ident.get("agent_info")
+        if isinstance(agent, dict):
+            unique_id = agent.get("unique_id")
+            if isinstance(unique_id, str) and unique_id:
+                return unique_id
+    device_id = node.get("device_id")
+    return device_id if isinstance(device_id, str) and device_id else None
+
+
+def _object_hardware_id(device: dict) -> str | None:
+    for key in ("id", "device_info", "message32"):
+        node = device.get(key)
+        if not isinstance(node, dict):
+            continue
+        agent = node.get("agent_info") if "agent_info" in node else node
+        if isinstance(agent, dict):
+            unique_id = agent.get("unique_id")
+            if isinstance(unique_id, str) and unique_id:
+                return unique_id
+    return None
+
+
+def _is_kr1_object(device: dict) -> bool:
+    hardware = device.get("hardware") if isinstance(device.get("hardware"), dict) else {}
+    model = str(hardware.get("model") or "")
+    if "Nest Temperature Sensor" in model:
+        return True
+    blob = str(device)
+    device_type = str(device.get("type") or device.get("device_type") or "")
+    return "Nest Temperature Sensor" in blob and (
+        "action.devices.types.SENSOR" in blob or "SENSOR" in device_type
+    )
+
+
+def _room_map(home: dict) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    spaces = list(home.get("spaces") or []) + list(home.get("rooms") or [])
+    for space in spaces:
+        if not isinstance(space, dict):
+            continue
+        name = space.get("display_name") or space.get("room_name")
+        if not isinstance(name, str) or not name:
+            continue
+        for ref in space.get("devices") or []:
+            if not isinstance(ref, dict):
+                continue
+            device_id = _object_device_id(ref) or _object_device_id(ref.get("device_info"))
+            if device_id:
+                mapping[device_id] = name
+    return mapping
+
+
+def _parse_home_graph_object(payload: dict) -> list[RoomSensor]:
+    sensors: list[RoomSensor] = []
+    seen: set[str] = set()
+    for home in _homes_from_object(payload):
+        rooms = _room_map(home)
+        for device in home.get("devices") or []:
+            if not isinstance(device, dict) or not _is_kr1_object(device):
+                continue
+            device_id = _object_device_id(device)
+            if not device_id or device_id in seen:
+                continue
+            seen.add(device_id)
+            name = (
+                device.get("display_name")
+                or device.get("device_name")
+                or rooms.get(device_id)
+                or "Nest Temperature Sensor"
+            )
+            sensors.append(
+                RoomSensor(
+                    device_id=device_id,
+                    name=str(name),
+                    room=rooms.get(device_id) or (str(name) if name else None),
+                    hardware_id=_object_hardware_id(device),
+                )
+            )
+    return sensors
+
+
+def foyer_device_summaries(payload: object) -> list[str]:
+    """Short type/model labels for logs. No tokens."""
+    if not isinstance(payload, dict):
+        return []
+    summaries: list[str] = []
+    for home in _homes_from_object(payload):
+        for device in home.get("devices") or []:
+            if not isinstance(device, dict):
+                continue
+            hardware = device.get("hardware") if isinstance(device.get("hardware"), dict) else {}
+            device_type = device.get("type") or device.get("device_type") or "?"
+            model = hardware.get("model") or "?"
+            summaries.append(f"{device_type}/{model}")
+    return summaries
 
 
 def _find_device_list(payload: object) -> list:
@@ -189,11 +306,122 @@ def _walk_device_lists(node: object) -> list:
 
 
 def parse_traits(payload: object) -> dict[str, SensorReading]:
-    """Map device id -> reading from a GetTraits json+protobuf body."""
+    """Map device id -> reading from GetTraits or a gRPC HomeGraph object."""
+    if isinstance(payload, dict):
+        return _parse_traits_object(payload)
     readings: dict[str, SensorReading] = {}
     for device_id, traits in _iter_trait_devices(payload):
         readings[device_id] = _reading_from_traits(traits)
     return readings
+
+
+def _parse_traits_object(payload: dict) -> dict[str, SensorReading]:
+    readings: dict[str, SensorReading] = {}
+    for home in _homes_from_object(payload):
+        for device in home.get("devices") or []:
+            if not isinstance(device, dict) or not _is_kr1_object(device):
+                continue
+            device_id = _object_device_id(device)
+            if not device_id:
+                continue
+            readings[device_id] = _reading_from_object(device)
+    return readings
+
+
+def _reading_from_object(device: dict) -> SensorReading:
+    values: dict[str, object] = {}
+    attributes = device.get("attributes")
+    if isinstance(attributes, dict):
+        values.update(attributes)
+    for block in device.get("message30") or []:
+        if not isinstance(block, dict):
+            continue
+        block_attrs = block.get("attributes")
+        if isinstance(block_attrs, dict):
+            values.update(block_attrs)
+        for entry in block.get("state") or []:
+            if isinstance(entry, dict) and isinstance(entry.get("key"), str):
+                values[entry["key"]] = entry.get("value")
+    for state in device.get("states") or []:
+        if isinstance(state, dict) and isinstance(state.get("name"), str):
+            values[state["name"]] = state.get("value")
+    traits = device.get("traits")
+    if isinstance(traits, list):
+        for trait in traits:
+            if isinstance(trait, dict):
+                values.update(trait)
+    return _reading_from_values(values)
+
+
+def _reading_from_values(values: dict[str, object]) -> SensorReading:
+    temp = None
+    for key in (
+        "ambientAirTemperatureC",
+        "thermostatTemperatureAmbient",
+        "temperatureCelsius",
+    ):
+        temp = _as_number(values.get(key))
+        if temp is not None:
+            break
+    if temp is None:
+        f_val = _as_number(values.get("ambientAirTemperatureF"))
+        if f_val is not None:
+            temp = (f_val - 32) * 5 / 9
+    battery = None
+    raw = _as_number(values.get("capacityRemaining"))
+    if raw is not None:
+        battery = int(raw) if raw > 1 else int(raw * 100)
+    else:
+        label = values.get("descriptiveCapacityRemaining")
+        if isinstance(label, str):
+            battery = _battery_from_label(label)
+        else:
+            battery = _battery_from_label(str(_as_string(label) or ""))
+    online = _as_bool(values.get("online"))
+    return SensorReading(temperature_c=temp, battery=battery, online=online)
+
+
+def _as_number(value: object) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, dict):
+        for key in ("number_value", "numberValue"):
+            if key in value:
+                return _as_number(value[key])
+        for nested in value.values():
+            number = _as_number(nested)
+            if number is not None:
+                return number
+    if isinstance(value, list):
+        for item in value:
+            number = _as_number(item)
+            if number is not None:
+                return number
+    return None
+
+
+def _as_string(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, dict):
+        for key in ("string_value", "stringValue"):
+            if key in value and isinstance(value[key], str):
+                return value[key]
+    return None
+
+
+def _as_bool(value: object) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if value in (0, 1):
+        return bool(value)
+    if isinstance(value, dict):
+        for key in ("bool_value", "boolValue"):
+            if key in value:
+                return _as_bool(value[key])
+    return None
 
 
 def _iter_trait_devices(node: object) -> list[tuple[str, object]]:

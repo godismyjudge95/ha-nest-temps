@@ -79,3 +79,120 @@ def test_parse_traits_converts_fahrenheit():
 
 def test_traits_request_shape():
     assert foyer.traits_request([BEDROOM, DEN]) == [[[BEDROOM], [DEN]]]
+
+
+def _object_sensor(device_id: str, room: str, temp_c: float = 21.7) -> dict:
+    return {
+        "id": {
+            "device_id": device_id,
+            "agent_info": {
+                "api_project_id": "nest-home-assistant-prod",
+                "unique_id": f"DEVICE_{room}",
+            },
+        },
+        "display_name": room,
+        "type": "action.devices.types.SENSOR",
+        "hardware": {"manufacturer": "NEST", "model": "Nest Temperature Sensor"},
+        "message30": [
+            {
+                "key": "temperatureSetting",
+                "attributes": {"ambientAirTemperatureC": temp_c},
+            },
+            {
+                "key": "energyStorage",
+                "attributes": {"descriptiveCapacityRemaining": "full"},
+            },
+        ],
+    }
+
+
+def test_parse_home_graph_object_finds_nest_temperature_sensors():
+    payload = {
+        "homes": [
+            {
+                "display_name": "Home",
+                "spaces": [
+                    {
+                        "display_name": "Nursery",
+                        "devices": [{"id": {"device_id": NURSERY}}],
+                    },
+                    {
+                        "display_name": "Den",
+                        "devices": [{"id": {"device_id": DEN}}],
+                    },
+                    {
+                        "display_name": "Bedroom",
+                        "devices": [{"id": {"device_id": BEDROOM}}],
+                    },
+                ],
+                "devices": [
+                    _object_sensor(NURSERY, "Nursery", 20.1),
+                    {
+                        "id": {"device_id": "speaker-id"},
+                        "display_name": "Den speaker",
+                        "type": "action.devices.types.SPEAKER",
+                        "hardware": {"manufacturer": "Google", "model": "Nest Mini"},
+                    },
+                    _object_sensor(DEN, "Den", 21.0),
+                    _object_sensor(BEDROOM, "Bedroom", 21.7),
+                ],
+            }
+        ]
+    }
+    sensors = foyer.parse_home_graph(payload)
+    assert [s.room for s in sensors] == ["Nursery", "Den", "Bedroom"]
+    assert {s.device_id for s in sensors} == {NURSERY, DEN, BEDROOM}
+    readings = foyer.parse_traits(payload)
+    assert readings[BEDROOM].temperature_c == 21.7
+    assert readings[BEDROOM].battery == 100
+
+
+def test_protobuf_home_graph_roundtrip():
+    from ghome_foyer_api.api_pb2 import HomeGraph
+    from google.protobuf.json_format import MessageToDict
+
+    graph = HomeGraph()
+    home = graph.homes.add()
+    home.display_name = "Home"
+    space = home.spaces.add()
+    space.display_name = "Bedroom"
+    space.devices.add().id.device_id = BEDROOM
+    device = home.devices.add()
+    device.id.device_id = BEDROOM
+    device.display_name = "Bedroom"
+    device.type = "action.devices.types.SENSOR"
+    device.hardware.manufacturer = "NEST"
+    device.hardware.model = "Nest Temperature Sensor"
+    device.attributes.fields["ambientAirTemperatureC"].number_value = 21.7
+    payload = MessageToDict(graph, preserving_proto_field_name=True)
+    sensors = foyer.parse_home_graph(payload)
+    assert [s.device_id for s in sensors] == [BEDROOM]
+    assert sensors[0].room == "Bedroom"
+    assert foyer.parse_traits(payload)[BEDROOM].temperature_c == 21.7
+
+
+def test_parse_home_graph_object_gethomegraphresponse_shape():
+    payload = {
+        "home": {
+            "rooms": [
+                {
+                    "room_name": "Bedroom",
+                    "devices": [{"device_info": {"device_id": BEDROOM}}],
+                }
+            ],
+            "devices": [
+                {
+                    "device_info": {"device_id": BEDROOM},
+                    "device_name": "Bedroom",
+                    "device_type": "action.devices.types.SENSOR",
+                    "hardware": {"manufacturer": "NEST", "model": "Nest Temperature Sensor"},
+                    "attributes": {"ambientAirTemperatureF": 72},
+                }
+            ],
+        }
+    }
+    sensors = foyer.parse_home_graph(payload)
+    assert sensors[0].device_id == BEDROOM
+    assert sensors[0].room == "Bedroom"
+    reading = foyer.parse_traits(payload)[BEDROOM]
+    assert reading.temperature_c == (72 - 32) * 5 / 9

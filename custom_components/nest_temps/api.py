@@ -1,14 +1,26 @@
-"""HTTP client for Google Home Foyer json+protobuf RPCs."""
+"""Foyer client: gRPC GetHomeGraph, HTTP GetTraits fallback."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+import logging
 from typing import Any, Protocol
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
+from google.protobuf.json_format import MessageToDict
+import grpc
 
 from .const import FOYER_HOST, FOYER_HOST_FALLBACK, RPC_GET_HOME_GRAPH, RPC_GET_TRAITS
-from .foyer import RoomSensor, SensorReading, parse_home_graph, parse_traits, traits_request
+from .foyer import (
+    RoomSensor,
+    SensorReading,
+    foyer_device_summaries,
+    parse_home_graph,
+    parse_traits,
+    traits_request,
+)
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class AccessTokenSession(Protocol):
@@ -17,6 +29,8 @@ class AccessTokenSession(Protocol):
     token: Mapping[str, Any]
 
     async def async_ensure_token_valid(self) -> None: ...
+
+    async def async_get_home_graph(self) -> Any: ...
 
 
 class FoyerError(Exception):
@@ -37,18 +51,45 @@ class FoyerClient:
 
     async def async_get_sensors(self) -> dict[str, tuple[RoomSensor, SensorReading]]:
         """Return Nest Temperature Sensors with current readings."""
-        graph = await self._rpc(RPC_GET_HOME_GRAPH, [])
-        sensors = parse_home_graph(graph)
+        payload = await self._async_home_graph_payload()
+        sensors = parse_home_graph(payload)
+        readings = parse_traits(payload)
         if not sensors:
+            _LOGGER.warning(
+                "Foyer home graph had no Nest Temperature Sensors (%s devices: %s)",
+                len(foyer_device_summaries(payload)),
+                ", ".join(foyer_device_summaries(payload)[:20]) or "none",
+            )
             return {}
-        traits = await self._rpc(
-            RPC_GET_TRAITS, traits_request([sensor.device_id for sensor in sensors])
-        )
-        readings = parse_traits(traits)
+        missing = [
+            sensor.device_id
+            for sensor in sensors
+            if readings.get(sensor.device_id, SensorReading()).temperature_c is None
+        ]
+        if missing:
+            try:
+                traits = await self._rpc(RPC_GET_TRAITS, traits_request(missing))
+                readings = {**readings, **parse_traits(traits)}
+            except FoyerError as err:
+                _LOGGER.debug("GetTraits HTTP failed: %s", err)
         return {
             sensor.device_id: (sensor, readings.get(sensor.device_id, SensorReading()))
             for sensor in sensors
         }
+
+    async def _async_home_graph_payload(self) -> dict | list:
+        try:
+            graph = await self._tokens.async_get_home_graph()
+        except grpc.RpcError as err:
+            if err.code() == grpc.StatusCode.UNAUTHENTICATED:
+                raise FoyerAuthError(f"Foyer gRPC {err.code().name}") from err
+            _LOGGER.debug("Foyer gRPC GetHomeGraph failed: %s", err)
+            return await self._rpc(RPC_GET_HOME_GRAPH, [])
+        if hasattr(graph, "DESCRIPTOR"):
+            return MessageToDict(graph, preserving_proto_field_name=True)
+        if isinstance(graph, (dict, list)):
+            return graph
+        return await self._rpc(RPC_GET_HOME_GRAPH, [])
 
     async def _rpc(self, path: str, body: Any) -> Any:
         await self._tokens.async_ensure_token_valid()

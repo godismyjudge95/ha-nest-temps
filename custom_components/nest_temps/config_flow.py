@@ -98,7 +98,7 @@ class NestTempsConfigFlow(ConfigFlow, domain=DOMAIN):
         await tokens.async_ensure_token_valid()
         client = FoyerClient(session, tokens)
         sensors = await client.async_get_sensors()
-        _LOGGER.debug("Foyer listed %s Nest Temperature Sensors", len(sensors))
+        _LOGGER.warning("Foyer listed %s Nest Temperature Sensors", len(sensors))
         return {
             CONF_MASTER_TOKEN: tokens.master_token,
             CONF_ANDROID_ID: tokens.android_id,
