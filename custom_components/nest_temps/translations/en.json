@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Sign in with Google",
+        "description": "Use the same Google Cloud OAuth client as the Nest integration. Authorized redirect URI: https://my.home-assistant.io/redirect/oauth"
+      },
+      "auth": {
+        "title": "Sign in with Google"
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Nest Room Temperatures",
+        "description": "Google rejected the stored token. Sign in again."
+      }
+    },
+    "abort": {
+      "already_configured": "This Google account is already configured.",
+      "missing_credentials": "Add Application Credentials for Nest Room Temperatures first (Settings → Devices & services → Application credentials). You can reuse the Nest OAuth Client ID and Secret. Redirect URI: https://my.home-assistant.io/redirect/oauth",
+      "foyer_auth": "Google signed in, but Foyer rejected the token. The OAuth client needs the homegraph and nest-account scopes.",
+      "cannot_connect": "Could not reach Google Home Foyer.",
+      "no_sensors": "This Google Home has no Nest Temperature Sensors.",
+      "oauth_error": "Google OAuth failed.",
+      "oauth_timeout": "Google OAuth timed out.",
+      "oauth_unauthorized": "Google OAuth was cancelled.",
+      "oauth_failed": "Google OAuth failed.",
+      "single_instance_allowed": "Already configured.",
+      "unique_id_mismatch": "The Google account does not match this entry."
+    },
+    "create_entry": {
+      "default": "Signed in."
+    }
+  }
+}
